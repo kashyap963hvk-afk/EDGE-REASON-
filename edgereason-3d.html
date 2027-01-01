@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EdgeReason in 3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #e9eef4;
+  --surface: #ffffff;
+  --surface-2: #f3f6f9;
+  --ink: #17202c;
+  --muted: #586577;
+  --line: #d3dbe5;
+  --teacher: #cf8408;
+  --student: #0c9886;
+  --flow: #6656dc;
+  --floor: #e2e8ef;
+  --grid: #c3cdd9;
+  --pad: #d7dfe8;
+  --paper: #fbfcfe;
+  --code-bg: #eef2f7;
+  --shadow: 0 10px 30px rgba(23, 32, 44, 0.12);
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #131926;
+    --surface: #1b2332;
+    --surface-2: #222b3c;
+    --ink: #e6ebf2;
+    --muted: #9aa6b7;
+    --line: #2e394c;
+    --teacher: #f0ab3a;
+    --student: #35cbb3;
+    --flow: #a196ff;
+    --floor: #171f2d;
+    --grid: #283245;
+    --pad: #232d3f;
+    --paper: #c9d3e2;
+    --code-bg: #111827;
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #131926;
+  --surface: #1b2332;
+  --surface-2: #222b3c;
+  --ink: #e6ebf2;
+  --muted: #9aa6b7;
+  --line: #2e394c;
+  --teacher: #f0ab3a;
+  --student: #35cbb3;
+  --flow: #a196ff;
+  --floor: #171f2d;
+  --grid: #283245;
+  --pad: #232d3f;
+  --paper: #c9d3e2;
+  --code-bg: #111827;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+*, *::before, *::after { box-sizing: inherit; }
+html { height: 100%; scroll-padding-top: env(safe-area-inset-top, 0px); }
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Atkinson Hyperlegible", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+#labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+
+/* ---------- 3D labels ---------- */
+.lbl {
+  position: absolute; left: 0; top: 0;
+  pointer-events: auto;
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 5px 11px 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: var(--ink);
+  font: 700 13px/1.1 "Atkinson Hyperlegible", system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+  will-change: transform;
+}
+.lbl .n {
+  display: inline-grid; place-items: center;
+  width: 21px; height: 21px; border-radius: 50%;
+  background: var(--surface-2); color: var(--muted);
+  font: 600 11px/1 "JetBrains Mono", ui-monospace, monospace;
+}
+.lbl[data-tone="teacher"] .n { background: var(--teacher); color: #fff; }
+.lbl[data-tone="student"] .n { background: var(--student); color: #fff; }
+.lbl[data-tone="flow"] .n { background: var(--flow); color: #fff; }
+.lbl.active { border-color: var(--flow); box-shadow: 0 0 0 3px color-mix(in srgb, var(--flow) 30%, transparent); }
+.lbl:focus-visible { outline: 2px solid var(--flow); outline-offset: 2px; }
+.lbl.sub {
+  cursor: default; padding: 3px 8px; font-size: 11.5px; font-weight: 400;
+  color: var(--muted); box-shadow: none;
+}
+.lbl.sub b { color: var(--ink); font-weight: 700; }
+
+/* ---------- header ---------- */
+.top {
+  position: fixed; top: 0; left: 0;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 18px 0 calc(18px + env(safe-area-inset-left, 0px));
+  max-width: min(560px, 100%);
+  pointer-events: none;
+}
+.top > * { pointer-events: auto; }
+h1 {
+  margin: 0;
+  font-family: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  font-weight: 800; font-size: clamp(26px, 3.4vw, 38px); line-height: 1.02;
+  letter-spacing: -0.02em;
+}
+.tagline { margin: 6px 0 12px; color: var(--muted); max-width: 46ch; }
+.views {
+  display: inline-flex; padding: 3px; gap: 3px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface); box-shadow: var(--shadow);
+}
+.views button {
+  border: 0; border-radius: 9px; padding: 8px 13px;
+  background: transparent; color: var(--muted);
+  font: 700 14px/1 "Atkinson Hyperlegible", system-ui, sans-serif; cursor: pointer;
+}
+.views button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.views button:focus-visible, .btn:focus-visible, .step:focus-visible, .copy:focus-visible { outline: 2px solid var(--flow); outline-offset: 2px; }
+.hint { margin-top: 10px; font-size: 13px; color: var(--muted); transition: opacity .6s; }
+.hint.gone { opacity: 0; }
+
+/* ---------- side panel ---------- */
+.panel {
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  width: 392px;
+  display: flex; flex-direction: column;
+  border: 1px solid var(--line); border-radius: 18px;
+  background: var(--surface); box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.panel-head { padding: 18px 20px 12px; border-bottom: 1px solid var(--line); }
+.panel-kicker { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.swatch { width: 12px; height: 12px; border-radius: 4px; background: var(--flow); flex: none; }
+.panel h2 {
+  margin: 6px 0 0;
+  font-family: "Bricolage Grotesque", system-ui, sans-serif;
+  font-weight: 700; font-size: 24px; line-height: 1.1; letter-spacing: -0.01em;
+}
+.panel-sub { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+.panel-body { padding: 14px 20px 20px; overflow-y: auto; flex: 1; }
+.panel-body p { margin: 0 0 12px; max-width: 62ch; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 4px 0 16px; font-size: 14px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.panel-body h3 { margin: 16px 0 8px; font-size: 14px; font-weight: 700; }
+.cmd { position: relative; margin: 0 0 8px; }
+.cmd pre {
+  margin: 0; padding: 10px 62px 10px 12px;
+  border-radius: 10px; background: var(--code-bg); border: 1px solid var(--line);
+  font: 400 12.5px/1.5 "JetBrains Mono", ui-monospace, Consolas, monospace;
+  white-space: pre-wrap; word-break: break-word; color: var(--ink);
+}
+.copy {
+  position: absolute; top: 6px; right: 6px;
+  border: 1px solid var(--line); border-radius: 7px; padding: 4px 8px;
+  background: var(--surface); color: var(--muted);
+  font: 700 12px/1 "Atkinson Hyperlegible", system-ui, sans-serif; cursor: pointer;
+}
+.formula {
+  margin: 4px 0 14px; padding: 12px;
+  border-radius: 12px; border: 1px dashed var(--flow);
+  font: 600 13.5px/1.5 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--ink); background: color-mix(in srgb, var(--flow) 8%, var(--surface));
+}
+.legend { list-style: none; padding: 0; margin: 4px 0 14px; display: grid; gap: 8px; }
+.legend li { display: flex; gap: 10px; align-items: flex-start; }
+.legend .swatch { margin-top: 5px; }
+.panel-foot { display: flex; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.btn {
+  flex: 1; border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px;
+  background: var(--surface-2); color: var(--ink);
+  font: 700 14px/1 "Atkinson Hyperlegible", system-ui, sans-serif; cursor: pointer;
+}
+.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.btn:disabled { opacity: .45; cursor: default; }
+.sheet-toggle { display: none; }
+
+/* ---------- bottom stepper ---------- */
+.dock {
+  position: fixed; left: 50%; bottom: 0;
+  transform: translateX(-50%);
+  padding: 0 12px calc(14px + env(safe-area-inset-bottom, 0px));
+  width: min(100%, 1060px);
+}
+.dock-inner {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px; border-radius: 16px;
+  border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow);
+  overflow-x: auto; scrollbar-width: none;
+}
+.dock-inner::-webkit-scrollbar { display: none; }
+.step {
+  flex: 1 0 auto; display: flex; align-items: center; gap: 7px;
+  border: 0; border-radius: 11px; padding: 8px 10px;
+  background: transparent; color: var(--muted);
+  font: 700 13px/1 "Atkinson Hyperlegible", system-ui, sans-serif; cursor: pointer; white-space: nowrap;
+}
+.step .n {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--surface-2); font: 600 11px/1 "JetBrains Mono", monospace; color: var(--muted);
+}
+.step[aria-current="step"] { background: var(--surface-2); color: var(--ink); }
+.step[aria-current="step"] .n { background: var(--flow); color: #fff; }
+.step.play { flex: 0 0 auto; background: var(--ink); color: var(--bg); padding: 8px 14px; }
+
+@media (max-width: 860px) {
+  .tagline { display: none; }
+  .panel {
+    top: auto; left: calc(10px + env(safe-area-inset-left, 0px)); right: calc(10px + env(safe-area-inset-right, 0px));
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    width: auto; max-height: 48%;
+    border-radius: 16px;
+    transition: max-height .3s ease;
+  }
+  .panel.collapsed { max-height: 64px; }
+  .panel.collapsed .panel-body, .panel.collapsed .panel-foot { display: none; }
+  .panel-head { padding: 12px 16px 10px; display: flex; align-items: center; gap: 10px; }
+  .panel-head > div { flex: 1; min-width: 0; }
+  .panel h2 { font-size: 19px; }
+  .panel-sub { display: none; }
+  .sheet-toggle {
+    display: inline-grid; place-items: center; flex: none;
+    width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--surface-2); color: var(--ink); cursor: pointer; font-size: 16px;
+  }
+  .step .name { display: none; }
+  .step[aria-current="step"] .name { display: inline; }
+  .dock { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .lbl .name { display: none; }
+  .lbl.active .name { display: inline; }
+  .lbl { padding-right: 6px; }
+  .lbl.active { padding-right: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel, .hint { transition: none; }
+}
+.fallback { position: fixed; inset: 0; display: none; place-items: center; padding: 24px; text-align: center; }
+</style>
+</head>
+<body>
+<canvas id="scene" tabindex="0" aria-label="3D view of the EdgeReason distillation pipeline. Use the step buttons at the bottom to move between stages."></canvas>
+<div id="labels"></div>
+
+<header class="top">
+  <h1>EdgeReason in 3D</h1>
+  <p class="tagline">Follow a 7B reasoning model’s knowledge into a 3.8B model that runs on a laptop.</p>
+  <div class="views" role="group" aria-label="Choose a view">
+    <button type="button" id="viewPipeline" aria-pressed="true">Pipeline</button>
+    <button type="button" id="viewKD" aria-pressed="false">Inside the KD loss</button>
+  </div>
+  <div class="hint" id="hint">Drag to orbit, scroll or pinch to zoom, right-drag to pan. Click anything labelled.</div>
+</header>
+
+<aside class="panel" id="panel" aria-live="polite">
+  <div class="panel-head">
+    <div>
+      <div class="panel-kicker"><span class="swatch" id="pSwatch"></span><span id="pKicker"></span></div>
+      <h2 id="pTitle"></h2>
+      <p class="panel-sub" id="pSub"></p>
+    </div>
+    <button type="button" class="sheet-toggle" id="sheetToggle" aria-label="Collapse details" aria-expanded="true">&#8964;</button>
+  </div>
+  <div class="panel-body" id="pBody"></div>
+  <div class="panel-foot">
+    <button type="button" class="btn" id="prevBtn">Previous</button>
+    <button type="button" class="btn primary" id="nextBtn">Next</button>
+  </div>
+</aside>
+
+<nav class="dock" aria-label="Stages">
+  <div class="dock-inner" id="dock"></div>
+</nav>
+
+<div class="fallback" id="fallback"><p>This page needs WebGL to draw the 3D scene. Try a current version of Chrome, Edge, Firefox or Safari.</p></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+"use strict";
+
+/* =====================================================================
+   CONTENT
+   ===================================================================== */
+const STAGES = [
+  { id: "teacher", short: "Teacher", tone: "teacher",
+    title: "The teacher thinks out loud",
+    sub: "DeepSeek-R1-Distill-Qwen-7B, 7.6B parameters",
+    body: [
+      "The big model already solves maths problems step by step inside <think> tags. You load it in 4-bit so it takes about 5.5 GB of the A10G’s 24 GB, leaving room for the student beside it.",
+      "DeepSeek recommends temperature 0.6, no system prompt, and forcing every answer to start with “<think>”."
+    ],
+    facts: [["Where", "GPU server (AWS g5.xlarge, A10G)"], ["Time", "About 5 minutes"], ["Notebook", "Part 4.3"], ["Produces", "A reasoning trace ending in \\boxed{72}"]],
+    cmds: ["python run_teacher.py"] },
+  { id: "traces", short: "Traces", tone: "teacher",
+    title: "The teacher writes the lessons",
+    sub: "2,000 GSM8K training problems, solved with vLLM",
+    body: [
+      "vLLM generates all solutions in one fast batch. Only finished, correct solutions are kept. This is called rejection sampling: wrong reasoning would teach wrong reasoning.",
+      "Expect roughly 1,500 good traces. This file is the training data for everything that follows."
+    ],
+    facts: [["Where", "GPU server, inside tmux"], ["Time", "20 to 40 minutes"], ["Notebook", "Part 5.2"], ["Produces", "data/traces_train.jsonl"]],
+    cmds: ["python gen_traces.py --n 2000 --k 1 --out data/traces_train.jsonl", "wc -l data/traces_train.jsonl"] },
+  { id: "sft", short: "SFT", tone: "student",
+    title: "The student copies the text",
+    sub: "Phi-3-mini-4k-instruct, 3.8B parameters",
+    body: [
+      "Sequence-level distillation: the student is fine-tuned to reproduce the teacher’s traces with normal cross-entropy. Prompt tokens are masked with −100, so it learns to answer, not to repeat the question.",
+      "A custom PyTorch loop trains a LoRA adapter (about 0.65% of the weights) with gradient accumulation of 16, and logs every step to Weights & Biases."
+    ],
+    facts: [["Where", "GPU server, inside tmux"], ["Time", "1 to 2 hours"], ["Notebook", "Parts 5.3 to 5.5"], ["Produces", "ckpt/sft-lora, then ckpt/sft-merged"]],
+    cmds: ["python train_sft.py", "python merge_lora.py microsoft/Phi-3-mini-4k-instruct ckpt/sft-lora ckpt/sft-merged", "python eval_vllm.py --model ckpt/sft-merged --name student-sft"] },
+  { id: "kd", short: "KD", tone: "flow",
+    title: "The student copies the thinking",
+    sub: "KL divergence + attention transfer, written from scratch",
+    body: [
+      "Both models read the same text. The student matches the teacher’s next-token probabilities (KL on their shared vocabulary) and its attention patterns (four layer pairs). It still learns the text with cross-entropy.",
+      "Because the two tokenizers cut text differently, positions are matched by the character where each token ends. Open the KD view to see it."
+    ],
+    facts: [["Where", "GPU server, inside tmux"], ["Time", "2 to 3 hours (dry run first)"], ["Notebook", "Part 6"], ["Produces", "ckpt/kd-lora"]],
+    formula: "loss = 0.5 × CE + 0.5 × T² × KL + 1.0 × ATTN",
+    cmds: ["python train_kd.py --limit 3 --wandb disabled", "python train_kd.py", "python train_kd.py --gamma_at 0 --run_name kd-no-attn"],
+    link: true },
+  { id: "merge", short: "Merge", tone: "student",
+    title: "Fold the adapter in",
+    sub: "LoRA weights merged into a normal model folder",
+    body: [
+      "The small LoRA matrices are added into the original weights, giving a plain Hugging Face model that vLLM and llama.cpp can read. Then you measure it on GSM8K test questions it has never seen."
+    ],
+    facts: [["Where", "GPU server"], ["Time", "About 5 minutes, plus 10 to evaluate"], ["Notebook", "Part 6.5"], ["Produces", "ckpt/kd-merged (about 7.6 GB)"]],
+    cmds: ["python merge_lora.py ckpt/sft-merged ckpt/kd-lora ckpt/kd-merged", "python eval_vllm.py --model ckpt/kd-merged --name student-kd"] },
+  { id: "gguf", short: "GGUF", tone: "student",
+    title: "One file, ready for the edge",
+    sub: "llama.cpp converts the model to GGUF",
+    body: [
+      "GGUF is llama.cpp’s single-file format, also used by Ollama and LM Studio. Build llama.cpp with CUDA once, then convert the merged model to a 16-bit file."
+    ],
+    facts: [["Where", "GPU server (separate Python env for the converter)"], ["Time", "20 to 40 minutes to build, minutes to convert"], ["Notebook", "Parts 7.1 to 7.2"], ["Produces", "gguf/edgereason-F16.gguf (about 7.6 GB)"]],
+    cmds: ["cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86", "cmake --build build --config Release -j 4", "python ~/llama.cpp/convert_hf_to_gguf.py ckpt/kd-merged --outfile gguf/edgereason-F16.gguf --outtype f16"] },
+  { id: "quant", short: "Quantize", tone: "student",
+    title: "Shrink it to laptop size",
+    sub: "Q8_0, Q5_K_M and Q4_K_M, plus an importance matrix",
+    body: [
+      "Quantization stores each weight with fewer bits. Q4_K_M uses about 4.8 bits per weight, so 7.6 GB becomes roughly 2.4 GB.",
+      "The elite move: calibrate an importance matrix on your own reasoning traces, so precision is spent on the weights that matter for maths."
+    ],
+    facts: [["Where", "GPU server"], ["Time", "About 15 minutes"], ["Notebook", "Parts 7.3 to 7.4"], ["Produces", "Four smaller .gguf files"]],
+    cmds: ["$LB/llama-quantize gguf/edgereason-F16.gguf gguf/edgereason-Q4_K_M.gguf Q4_K_M", "$LB/llama-imatrix -m gguf/edgereason-F16.gguf -f data/calib.txt -o gguf/imatrix.dat -ngl 99", "$LB/llama-quantize --imatrix gguf/imatrix.dat gguf/edgereason-F16.gguf gguf/edgereason-Q4_K_M-imat.gguf Q4_K_M"] },
+  { id: "serve", short: "Serve", tone: "student",
+    title: "Answer through an OpenAI-style API",
+    sub: "llama-server, first on the GPU, then on your laptop",
+    body: [
+      "llama-server exposes /v1/chat/completions, so any program written for the OpenAI API can use your model by changing one base URL. On your laptop it runs fully offline on the CPU."
+    ],
+    facts: [["Where", "GPU server, then your Windows laptop"], ["Time", "Minutes"], ["Notebook", "Parts 7.5 and 7.8"], ["Produces", "http://127.0.0.1:8080/v1"]],
+    cmds: ["$LB/llama-server -m gguf/edgereason-Q4_K_M.gguf --host 127.0.0.1 --port 8080 -ngl 99 -c 8192 -np 4", "curl http://127.0.0.1:8080/health", "winget install llama.cpp"] },
+  { id: "bench", short: "Benchmark", tone: "flow",
+    title: "Prove it with numbers",
+    sub: "Accuracy, speed, size and perplexity for every file",
+    body: [
+      "Each GGUF is served and scored on GSM8K through the API, timed with llama-bench on CPU, and measured for perplexity on WikiText-2. The script collects everything into one report, which you publish with your checkpoints on Hugging Face."
+    ],
+    facts: [["Where", "GPU server"], ["Time", "About 1 hour"], ["Notebook", "Parts 7.6 to 7.9"], ["Produces", "results/benchmark_report.md"]],
+    cmds: ["python eval_api.py --name gguf-Q4_K_M --n 100", "$LB/llama-bench -m gguf/edgereason-Q4_K_M.gguf -ngl 0 -t 4 -o md > results/llama_bench.md", "python make_report.py"] }
+];
+
+const KD_PARTS = [
+  { id: "kdTeacher", short: "Teacher", tone: "teacher",
+    title: "Teacher: frozen, 4-bit",
+    sub: "28 layers, 28 attention heads, about 152k-token vocabulary",
+    body: ["The teacher never learns. Each step it reads the text once without gradients and hands over two things: its next-token probabilities and its attention maps. Loading it with attn_implementation=\"eager\" is what makes the attention maps available."] },
+  { id: "kdStudent", short: "Student", tone: "student",
+    title: "Student: learns through LoRA",
+    sub: "32 layers, 32 attention heads, about 32k-token vocabulary",
+    body: ["Only the LoRA adapter weights receive gradients. Besides the two distillation signals, the student keeps a plain cross-entropy loss on the teacher’s text, with prompt tokens masked out."] },
+  { id: "kdAttn", short: "Attention transfer", tone: "flow",
+    title: "Attention transfer",
+    sub: "Layer pairs 8↔7, 16↔14, 24↔21, 31↔27",
+    body: ["Each arc links a student layer to the teacher layer at the same relative depth (32 vs 28 layers). Heads are averaged so their counts don’t need to match. Rows are cut to aligned tokens, renormalised, and compared with KL, as in MiniLM."] },
+  { id: "kdLogit", short: "Logit KL", tone: "flow",
+    title: "Logit KL on the shared vocabulary",
+    sub: "Temperature 2, multiplied by T²",
+    body: ["The bars on top are next-token probabilities. Only tokens that mean exactly the same text in both vocabularies (highlighted) are compared. Softening with T = 2 reveals the “almost right” answers, which Hinton called dark knowledge."] },
+  { id: "kdAlign", short: "Token alignment", tone: "flow",
+    title: "Character alignment",
+    sub: "The trap most tutorials miss",
+    body: ["The two tokenizers cut the same sentence into different pieces, so token 5 of the teacher isn’t token 5 of the student. Lines join tokens that end on the same character: at those points both models have read identical text, so their predictions can be compared.",
+           "This split is an illustration. Run compare_tokenizers.py to see the real one."] }
+];
+
+/* =====================================================================
+   SETUP
+   ===================================================================== */
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const canvas = document.getElementById("scene");
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+} catch (e) {
+  document.getElementById("fallback").style.display = "grid";
+  return;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 300);
+
+const C = {};
+const KEYS = ["bg", "floor", "grid", "teacher", "student", "flow", "pad", "paper", "ink", "muted"];
+function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function readColors() {
+  KEYS.forEach(function (k) {
+    const c = new THREE.Color(cssVar("--" + k) || "#888888");
+    c.convertSRGBToLinear();
+    if (!C[k]) C[k] = c; else C[k].copy(c);
+  });
+}
+readColors();
+
+const registry = [];
+function M(key, opts) {
+  opts = opts || {};
+  const mat = new THREE.MeshStandardMaterial({
+    color: C[key].clone(), roughness: opts.roughness != null ? opts.roughness : 0.55,
+    metalness: 0.04, transparent: !!opts.opacity, opacity: opts.opacity || 1
+  });
+  if (opts.emissive) { mat.emissive = C[key].clone(); mat.emissiveIntensity = opts.emissive; }
+  registry.push({ mat: mat, key: key, emissive: !!opts.emissive });
+  return mat;
+}
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8090a0, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+sun.position.set(10, 20, 14);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+const sc = sun.shadow.camera;
+sc.left = -26; sc.right = 26; sc.top = 26; sc.bottom = -26; sc.near = 1; sc.far = 70;
+sun.shadow.bias = -0.0006;
+scene.add(sun);
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), M("floor", { roughness: 1 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+const grid = new THREE.GridHelper(240, 120, 0xffffff, 0xffffff);
+grid.material.transparent = true;
+grid.material.opacity = 0.5;
+grid.position.y = 0.002;
+scene.add(grid);
+
+function applySceneColors() {
+  readColors();
+  registry.forEach(function (r) {
+    r.mat.color.copy(C[r.key]);
+    if (r.emissive) r.mat.emissive.copy(C[r.key]);
+  });
+  scene.background = C.bg.clone();
+  scene.fog = new THREE.Fog(C.bg.clone(), 46, 110);
+  grid.material.color.copy(C.grid);
+  if (flow) recolorFlow();
+}
+
+/* =====================================================================
+   BUILDING BLOCKS
+   ===================================================================== */
+const pickables = [];
+function pick(obj, data) {
+  obj.traverse(function (o) { if (o.isMesh) { o.userData.pick = data; pickables.push(o); } });
+}
+function box(w, h, d, mat) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+function tower(n, w, d, h, gap, key) {
+  const g = new THREE.Group();
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const mat = M(key);
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.y = h / 2 + i * (h + gap);
+    m.castShadow = true; m.receiveShadow = true;
+    g.add(m);
+  }
+  g.userData.height = n * (h + gap);
+  g.userData.layerY = function (i) { return h / 2 + i * (h + gap); };
+  return g;
+}
+function tubeBetween(a, b, lift, radius, mat) {
+  const mid = a.clone().add(b).multiplyScalar(0.5);
+  mid.y += lift;
+  const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+  const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, radius, 8, false), mat);
+  m.castShadow = true;
+  return { mesh: m, curve: curve, apex: curve.getPoint(0.5) };
+}
+function dotTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d");
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, "rgba(255,255,255,1)");
+  grad.addColorStop(0.45, "rgba(255,255,255,0.9)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+const DOT = dotTexture();
+
+/* =====================================================================
+   PIPELINE VIEW
+   ===================================================================== */
+const pipeline = new THREE.Group();
+scene.add(pipeline);
+const stationPos = STAGES.map(function (_, i) {
+  return new THREE.Vector3(-16 + i * 4, 0, Math.sin(i * 0.9) * 3);
+});
+const rings = [];
+const stationTop = [];
+const subLabelsSpec = [];
+
+function station(i, build) {
+  const g = new THREE.Group();
+  g.position.copy(stationPos[i]);
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.62, 0.14, 56), M("pad", { roughness: 0.9 }));
+  pad.position.y = 0.07;
+  pad.receiveShadow = true;
+  g.add(pad);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.045, 10, 80), M("flow", { emissive: 0.6 }));
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.08;
+  ring.visible = false;
+  g.add(ring);
+  rings.push(ring);
+  const obj = new THREE.Group();
+  obj.position.y = 0.14;
+  const top = build(obj, i);
+  g.add(obj);
+  pick(g, { type: "stage", i: i });
+  pipeline.add(g);
+  stationTop.push(new THREE.Vector3(stationPos[i].x, top + 0.55, stationPos[i].z));
+}
+
+// 1 Teacher
+station(0, function (o) {
+  const t = tower(28, 2.0, 2.0, 0.085, 0.035, "teacher");
+  o.add(t);
+  return t.userData.height + 0.14;
+});
+// 2 Traces
+station(1, function (o) {
+  const paper = M("paper", { roughness: 0.8 });
+  const ink = M("teacher");
+  for (let k = 0; k < 7; k++) {
+    const s = box(1.45, 0.025, 1.85, paper);
+    s.position.y = 0.03 + k * 0.07;
+    s.rotation.y = (k % 2 ? 1 : -1) * 0.06 * k;
+    o.add(s);
+  }
+  for (let r = 0; r < 5; r++) {
+    const line = box(r === 4 ? 0.5 : 1.0 - (r % 2) * 0.25, 0.012, 0.06, ink);
+    line.position.set(-0.15 + (r === 4 ? -0.1 : 0), 0.52, -0.55 + r * 0.26);
+    line.rotation.y = 6 * 0.06 * 1;
+    o.add(line);
+  }
+  return 0.7;
+});
+// 3 SFT
+station(2, function (o) {
+  const t = tower(32, 1.3, 1.3, 0.06, 0.025, "student");
+  o.add(t);
+  return t.userData.height + 0.14;
+});
+// 4 KD
+station(3, function (o) {
+  const a = tower(28, 1.05, 1.05, 0.07, 0.03, "teacher");
+  a.position.x = -0.62;
+  const b = tower(32, 0.78, 0.78, 0.055, 0.025, "student");
+  b.position.x = 0.62;
+  o.add(a); o.add(b);
+  const mat = M("flow", { emissive: 0.45 });
+  [[7, 8], [14, 16], [21, 24], [27, 31]].forEach(function (p) {
+    const ya = a.userData.layerY(p[0]), yb = b.userData.layerY(p[1]);
+    const arc = tubeBetween(new THREE.Vector3(-0.1, ya, 0), new THREE.Vector3(0.23, yb, 0), 0.35, 0.03, mat);
+    o.add(arc.mesh);
+  });
+  return Math.max(a.userData.height, b.userData.height) + 0.14;
+});
+// 5 Merge
+station(4, function (o) {
+  const m = box(1.3, 2.2, 1.3, M("student"));
+  m.position.y = 1.1;
+  o.add(m);
+  const cap = box(1.34, 0.05, 1.34, M("flow", { emissive: 0.3 }));
+  cap.position.y = 2.22;
+  o.add(cap);
+  return 2.4;
+});
+// 6 GGUF
+station(5, function (o) {
+  const f = box(1.35, 1.8, 0.28, M("student"));
+  f.position.y = 0.9;
+  o.add(f);
+  const corner = box(0.38, 0.38, 0.3, M("paper"));
+  corner.position.set(0.5, 1.62, 0.01);
+  corner.rotation.z = Math.PI / 4;
+  o.add(corner);
+  for (let r = 0; r < 3; r++) {
+    const l = box(0.8 - r * 0.15, 0.06, 0.02, M("paper"));
+    l.position.set(-0.1 - r * 0.07, 1.2 - r * 0.28, 0.15);
+    o.add(l);
+  }
+  subLabelsSpec.push({ owner: 5, pos: new THREE.Vector3(stationPos[5].x, 0.7, stationPos[5].z + 0.5), html: "<b>F16</b> 7.6 GB" });
+  return 2.0;
+});
+// 7 Quantize
+station(6, function (o) {
+  const sizes = [[1.0, "Q8_0", "4.1 GB"], [0.84, "Q5_K_M", "2.8 GB"], [0.72, "Q4_K_M", "2.4 GB"]];
+  let x = -0.95;
+  sizes.forEach(function (s, k) {
+    const c = box(s[0] * 0.78, s[0] * 0.78, s[0] * 0.78, M("student"));
+    c.position.set(x, s[0] * 0.39, k === 1 ? -0.25 : 0.15);
+    o.add(c);
+    subLabelsSpec.push({ owner: 6, pos: new THREE.Vector3(stationPos[6].x + x, s[0] * 0.78 + 0.45, stationPos[6].z + c.position.z), html: "<b>" + s[1] + "</b> " + s[2] });
+    x += s[0] * 0.78 + 0.22;
+  });
+  return 1.1;
+});
+// 8 Serve (laptop)
+station(7, function (o) {
+  const base = box(1.9, 0.08, 1.25, M("pad", { roughness: 0.5 }));
+  base.position.y = 0.04;
+  o.add(base);
+  const keys = box(1.6, 0.012, 0.6, M("muted"));
+  keys.position.set(0, 0.086, 0.12);
+  o.add(keys);
+  const hinge = new THREE.Group();
+  hinge.position.set(0, 0.08, -0.6);
+  hinge.rotation.x = -0.22;
+  const lid = box(1.9, 1.2, 0.05, M("pad", { roughness: 0.5 }));
+  lid.position.y = 0.6;
+  hinge.add(lid);
+  const screen = box(1.72, 1.02, 0.01, M("student", { emissive: 0.35 }));
+  screen.position.set(0, 0.6, 0.03);
+  hinge.add(screen);
+  for (let r = 0; r < 4; r++) {
+    const l = box(1.1 - r * 0.2, 0.06, 0.012, M("paper"));
+    l.position.set(-0.2 + r * 0.04, 0.9 - r * 0.18, 0.04);
+    hinge.add(l);
+  }
+  o.add(hinge);
+  return 1.45;
+});
+// 9 Benchmark
+station(8, function (o) {
+  const bars = [[1.0, "flow"], [1.6, "student"], [1.3, "student"], [1.9, "teacher"]];
+  bars.forEach(function (b, k) {
+    const m = box(0.36, b[0], 0.36, M(b[1]));
+    m.position.set(-0.66 + k * 0.44, b[0] / 2, 0);
+    o.add(m);
+  });
+  return 2.0;
+});
+
+// the path and the flowing knowledge
+const pathPts = stationPos.map(function (p) { return new THREE.Vector3(p.x, 0.32, p.z + 1.85); });
+pathPts.unshift(new THREE.Vector3(stationPos[0].x - 1.2, 1.6, stationPos[0].z + 0.6));
+const pathCurve = new THREE.CatmullRomCurve3(pathPts, false, "catmullrom", 0.5);
+const pathTube = new THREE.Mesh(new THREE.TubeGeometry(pathCurve, 320, 0.025, 6, false), M("flow", { opacity: 0.35, emissive: 0.2 }));
+pipeline.add(pathTube);
+
+const FLOW_N = 220;
+const flowGeo = new THREE.BufferGeometry();
+const flowPos = new Float32Array(FLOW_N * 3);
+const flowCol = new Float32Array(FLOW_N * 3);
+const flowSeed = [];
+for (let i = 0; i < FLOW_N; i++) flowSeed.push({ u: i / FLOW_N, j: [Math.sin(i * 12.9898) * 0.12, Math.cos(i * 78.233) * 0.1, Math.sin(i * 39.425) * 0.12] });
+flowGeo.setAttribute("position", new THREE.BufferAttribute(flowPos, 3));
+flowGeo.setAttribute("color", new THREE.BufferAttribute(flowCol, 3));
+const flow = new THREE.Points(flowGeo, new THREE.PointsMaterial({
+  size: 0.2, map: DOT, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true
+}));
+pipeline.add(flow);
+const tmpV = new THREE.Vector3(), tmpC = new THREE.Color();
+function placeFlow(offset) {
+  for (let i = 0; i < FLOW_N; i++) {
+    const u = (flowSeed[i].u + offset) % 1;
+    pathCurve.getPointAt(u, tmpV);
+    flowPos[i * 3] = tmpV.x + flowSeed[i].j[0];
+    flowPos[i * 3 + 1] = tmpV.y + flowSeed[i].j[1] + 0.05;
+    flowPos[i * 3 + 2] = tmpV.z + flowSeed[i].j[2];
+    const t = Math.min(1, Math.max(0, (u - 0.18) / 0.25));
+    tmpC.copy(C.teacher).lerp(C.student, t);
+    if (u > 0.3 && u < 0.45) tmpC.lerp(C.flow, 0.5);
+    flowCol[i * 3] = tmpC.r; flowCol[i * 3 + 1] = tmpC.g; flowCol[i * 3 + 2] = tmpC.b;
+  }
+  flowGeo.attributes.position.needsUpdate = true;
+  flowGeo.attributes.color.needsUpdate = true;
+}
+let flowOffset = 0;
+function recolorFlow() { placeFlow(flowOffset); }
+
+/* =====================================================================
+   KD ANATOMY VIEW
+   ===================================================================== */
+const kd = new THREE.Group();
+kd.visible = false;
+scene.add(kd);
+const kdAnchors = {};
+const kdPulses = [];
+
+(function buildKD() {
+  const baseY = 0.0;
+  const padMat = M("pad", { roughness: 0.9 });
+  [[-3.4, 1.9], [3.4, 1.5]].forEach(function (p) {
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(p[1], p[1] + 0.06, 0.14, 56), padMat);
+    pad.position.set(p[0], 0.07, 0);
+    pad.receiveShadow = true;
+    kd.add(pad);
+  });
+  const T = tower(28, 2.3, 2.3, 0.1, 0.04, "teacher");
+  T.position.set(-3.4, 0.14 + baseY, 0);
+  kd.add(T);
+  pick(T, { type: "kd", id: "kdTeacher" });
+  const S = tower(32, 1.7, 1.7, 0.085, 0.035, "student");
+  S.position.set(3.4, 0.14 + baseY, 0);
+  kd.add(S);
+  pick(S, { type: "kd", id: "kdStudent" });
+  const tTop = 0.14 + T.userData.height, sTop = 0.14 + S.userData.height;
+  kdAnchors.kdTeacher = new THREE.Vector3(-3.4, tTop + 1.55, 0);
+  kdAnchors.kdStudent = new THREE.Vector3(3.4, sTop + 1.55, 0);
+
+  // attention-transfer arcs
+  const arcMat = M("flow", { emissive: 0.5 });
+  const arcs = new THREE.Group();
+  let apexY = 0;
+  [[7, 8], [14, 16], [21, 24], [27, 31]].forEach(function (p) {
+    const a = new THREE.Vector3(-3.4 + 1.15, 0.14 + T.userData.layerY(p[0]), 0);
+    const b = new THREE.Vector3(3.4 - 0.85, 0.14 + S.userData.layerY(p[1]), 0);
+    const arc = tubeBetween(a, b, 0.9, 0.045, arcMat);
+    arcs.add(arc.mesh);
+    apexY = Math.max(apexY, arc.apex.y);
+    kdPulses.push({ curve: arc.curve, phase: p[0] / 28 });
+    [a, b].forEach(function (pt) {
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), arcMat);
+      knob.position.copy(pt);
+      arcs.add(knob);
+    });
+  });
+  kd.add(arcs);
+  pick(arcs, { type: "kd", id: "kdAttn" });
+  kdAnchors.kdAttn = new THREE.Vector3(0, 0.14 + T.userData.layerY(18) + 1.3, 0);
+
+  // logit fans on top
+  const shared = M("flow", { emissive: 0.35 });
+  const other = M("muted", { opacity: 0.55 });
+  const logits = new THREE.Group();
+  function fan(cx, top, n, width, peakAt, key) {
+    for (let k = 0; k < n; k++) {
+      const x = cx - width / 2 + (k + 0.5) * width / n;
+      const d = (k - peakAt) / (n * 0.12);
+      const h = 0.08 + 1.1 * Math.exp(-d * d) + 0.12 * Math.abs(Math.sin(k * 1.7));
+      const isShared = (k * 7) % 5 < 3;
+      const bar = box(width / n * 0.72, h, 0.22, isShared ? (k === peakAt ? M(key, { emissive: 0.3 }) : shared) : other);
+      bar.position.set(x, top + h / 2, 0);
+      logits.add(bar);
+    }
+  }
+  fan(-3.4, tTop + 0.05, 38, 2.2, 17, "teacher");
+  fan(3.4, sTop + 0.05, 22, 1.6, 10, "student");
+  const klArc = tubeBetween(new THREE.Vector3(-3.4, tTop + 1.35, 0), new THREE.Vector3(3.4, sTop + 1.35, 0), 1.8, 0.05, M("flow", { emissive: 0.6 }));
+  logits.add(klArc.mesh);
+  kdPulses.push({ curve: klArc.curve, phase: 0.5 });
+  kd.add(logits);
+  pick(logits, { type: "kd", id: "kdLogit" });
+  kdAnchors.kdLogit = klArc.apex.clone().add(new THREE.Vector3(0, 0.45, 0));
+
+  // token rows with character alignment
+  const sentence = "So in May she sold 48 / 2 = 24 clips.";
+  const tPieces = ["So", " in", " May", " she", " sold", " ", "4", "8", " /", " ", "2", " =", " ", "2", "4", " clips", "."];
+  const sPieces = ["So", " in", " May", " she", " sold", " 4", "8", " /", " 2", " =", " 2", "4", " cl", "ips", "."];
+  const width = 10.4, s = width / sentence.length, x0 = -width / 2;
+  const zT = 3.3, zS = 4.6;
+  const rows = new THREE.Group();
+  function tileTexture(text, colorKey) {
+    const c = document.createElement("canvas");
+    c.width = 256; c.height = 96;
+    const g = c.getContext("2d");
+    g.fillStyle = "#" + C[colorKey].clone().convertLinearToSRGB().getHexString();
+    g.fillRect(0, 0, 256, 96);
+    g.fillStyle = "#ffffff";
+    g.font = "600 46px 'JetBrains Mono', ui-monospace, monospace";
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(text.replace(/ /g, "\u2423"), 128, 50);
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.anisotropy = 4;
+    return tex;
+  }
+  const tileMats = [];
+  function row(pieces, z, key) {
+    const ends = [];
+    let pos = 0;
+    pieces.forEach(function (p) {
+      const w = p.length * s - 0.05;
+      const top = new THREE.MeshStandardMaterial({ map: tileTexture(p, key), roughness: 0.6 });
+      const side = M(key);
+      const tile = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, 0.62), [side, side, top, side, side, side]);
+      tileMats.push({ mat: top, text: p, key: key });
+      tile.position.set(x0 + (pos + p.length / 2) * s, 0.08, z);
+      tile.castShadow = true; tile.receiveShadow = true;
+      rows.add(tile);
+      pos += p.length;
+      ends.push(pos);
+    });
+    return ends;
+  }
+  const tEnds = row(tPieces, zT, "teacher");
+  const sEnds = row(sPieces, zS, "student");
+  const lineMat = M("flow", { emissive: 0.6 });
+  tEnds.filter(function (e) { return sEnds.indexOf(e) !== -1; }).forEach(function (e) {
+    const x = x0 + e * s - 0.025;
+    const len = zS - zT - 0.62;
+    const l = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, len, 8), lineMat);
+    l.rotation.x = Math.PI / 2;
+    l.position.set(x, 0.17, (zT + zS) / 2);
+    rows.add(l);
+    [zT + 0.31, zS - 0.31].forEach(function (zz) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), lineMat);
+      d.position.set(x, 0.17, zz);
+      rows.add(d);
+    });
+  });
+  kd.add(rows);
+  pick(rows, { type: "kd", id: "kdAlign" });
+  kdAnchors.kdAlign = new THREE.Vector3(0, 0.75, (zT + zS) / 2);
+  kd.userData.retile = function () {
+    tileMats.forEach(function (t) { t.mat.map.dispose(); t.mat.map = tileTexture(t.text, t.key); t.mat.needsUpdate = true; });
+  };
+  kd.userData.rowLabels = [
+    { pos: new THREE.Vector3(x0 - 0.2, 0.25, zT), html: "<b>Teacher</b> tokens" },
+    { pos: new THREE.Vector3(x0 - 0.2, 0.25, zS), html: "<b>Student</b> tokens" }
+  ];
+})();
+
+const pulseGeo = new THREE.BufferGeometry();
+const PULSES_PER = 3;
+const pulsePos = new Float32Array(kdPulses.length * PULSES_PER * 3);
+pulseGeo.setAttribute("position", new THREE.BufferAttribute(pulsePos, 3));
+const pulseMat = new THREE.PointsMaterial({ size: 0.32, map: DOT, transparent: true, depthWrite: false, color: 0xffffff });
+const pulses = new THREE.Points(pulseGeo, pulseMat);
+kd.add(pulses);
+function placePulses(t) {
+  let k = 0;
+  kdPulses.forEach(function (p) {
+    for (let j = 0; j < PULSES_PER; j++) {
+      const u = (t * 0.22 + p.phase + j / PULSES_PER) % 1;
+      p.curve.getPoint(u, tmpV);
+      pulsePos[k++] = tmpV.x; pulsePos[k++] = tmpV.y; pulsePos[k++] = tmpV.z;
+    }
+  });
+  pulseGeo.attributes.position.needsUpdate = true;
+}
+
+/* =====================================================================
+   LABELS (HTML, projected from 3D)
+   ===================================================================== */
+const layer = document.getElementById("labels");
+const labels = [];
+function addLabel(o) {
+  const el = document.createElement(o.onClick ? "button" : "div");
+  el.className = "lbl" + (o.cls ? " " + o.cls : "");
+  if (o.tone) el.dataset.tone = o.tone;
+  el.innerHTML = o.html;
+  if (o.onClick) {
+    el.type = "button";
+    el.addEventListener("click", function (e) { e.stopPropagation(); stopTour(); o.onClick(); });
+  }
+  layer.appendChild(el);
+  const L = { el: el, pos: o.pos.clone(), view: o.view, owner: o.owner, key: o.key };
+  labels.push(L);
+  return L;
+}
+STAGES.forEach(function (s, i) {
+  addLabel({ pos: stationTop[i], view: "pipeline", tone: s.tone, key: "stage" + i,
+    html: '<span class="n">' + (i + 1) + '</span><span class="name">' + s.short + "</span>",
+    onClick: function () { selectStage(i); } });
+});
+subLabelsSpec.forEach(function (sp) { addLabel({ pos: sp.pos, view: "pipeline", owner: sp.owner, cls: "sub", html: sp.html }); });
+KD_PARTS.forEach(function (p) {
+  addLabel({ pos: kdAnchors[p.id], view: "kd", tone: p.tone, key: p.id,
+    html: '<span class="n">' + (p.tone === "teacher" ? "T" : p.tone === "student" ? "S" : "\u2726") + '</span><span class="name">' + p.short + "</span>",
+    onClick: function () { selectKD(p.id); } });
+});
+kd.userData.rowLabels.forEach(function (r) { addLabel({ pos: r.pos, view: "kd", cls: "sub", html: r.html, anchorRight: true }); });
+
+const projV = new THREE.Vector3();
+function updateLabels(w, h) {
+  for (let i = 0; i < labels.length; i++) {
+    const L = labels[i];
+    let show = L.view === view;
+    if (show && L.owner != null) show = L.owner === selected;
+    if (show) {
+      projV.copy(L.pos).project(camera);
+      if (projV.z > 1 || projV.z < -1) show = false;
+    }
+    if (!show) { if (L.el.style.display !== "none") L.el.style.display = "none"; continue; }
+    if (L.el.style.display === "none") L.el.style.display = "";
+    const x = (projV.x * 0.5 + 0.5) * w;
+    const y = (-projV.y * 0.5 + 0.5) * h;
+    L.el.style.transform = "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px) translate(-50%,-100%)";
+    L.el.style.zIndex = String(1000 - Math.round(projV.z * 900));
+  }
+}
+
+/* =====================================================================
+   CAMERA CONTROLS
+   ===================================================================== */
+const ctl = { target: new THREE.Vector3(0, 1, 0), r: 36, theta: -0.32, phi: 1.02 };
+const goal = { target: null, r: null, theta: null, phi: null };
+function placeCamera() {
+  const sp = Math.sin(ctl.phi);
+  camera.position.set(
+    ctl.target.x + ctl.r * sp * Math.sin(ctl.theta),
+    ctl.target.y + ctl.r * Math.cos(ctl.phi),
+    ctl.target.z + ctl.r * sp * Math.cos(ctl.theta));
+  camera.lookAt(ctl.target);
+}
+function flyTo(target, r, theta, phi) {
+  goal.target = target.clone(); goal.r = r;
+  goal.theta = theta == null ? null : theta; goal.phi = phi == null ? null : phi;
+  if (reduceMotion) {
+    ctl.target.copy(goal.target); ctl.r = r;
+    if (goal.theta != null) ctl.theta = goal.theta;
+    if (goal.phi != null) ctl.phi = goal.phi;
+    goal.target = null;
+  }
+}
+function stepCamera(dt) {
+  if (!goal.target) return;
+  const k = 1 - Math.exp(-dt * 3.2);
+  ctl.target.lerp(goal.target, k);
+  ctl.r += (goal.r - ctl.r) * k;
+  if (goal.theta != null) {
+    let d = goal.theta - ctl.theta;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    ctl.theta += d * k;
+  }
+  if (goal.phi != null) ctl.phi += (goal.phi - ctl.phi) * k;
+  if (ctl.target.distanceTo(goal.target) < 0.005 && Math.abs(goal.r - ctl.r) < 0.01) goal.target = null;
+}
+const pointers = new Map();
+let dragDist = 0, lastPinch = 0, interacted = false;
+function noteInteraction() {
+  if (!interacted) { interacted = true; document.getElementById("hint").classList.add("gone"); }
+  stopTour();
+}
+canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+canvas.addEventListener("pointerdown", function (e) {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button, shift: e.shiftKey });
+  dragDist = 0;
+  if (pointers.size === 2) lastPinch = pinchDistance();
+});
+function pinchDistance() {
+  const p = Array.from(pointers.values());
+  return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+}
+const panRight = new THREE.Vector3(), panFwd = new THREE.Vector3();
+canvas.addEventListener("pointermove", function (e) {
+  const p = pointers.get(e.pointerId);
+  if (!p) { hoverPick(e); return; }
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  dragDist += Math.abs(dx) + Math.abs(dy);
+  if (dragDist > 4) { noteInteraction(); goal.target = null; }
+  if (pointers.size === 2) {
+    const d = pinchDistance();
+    if (lastPinch) ctl.r = clamp(ctl.r * lastPinch / d, 5, 70);
+    lastPinch = d;
+    return;
+  }
+  if (p.button === 2 || p.shift) {
+    camera.getWorldDirection(panFwd); panFwd.y = 0; panFwd.normalize();
+    panRight.crossVectors(panFwd, camera.up).normalize();
+    const f = ctl.r * 0.0016;
+    ctl.target.addScaledVector(panRight, -dx * f);
+    ctl.target.addScaledVector(panFwd, dy * f);
+  } else {
+    ctl.theta -= dx * 0.006;
+    ctl.phi = clamp(ctl.phi - dy * 0.005, 0.22, 1.45);
+  }
+});
+function endPointer(e) {
+  const p = pointers.get(e.pointerId);
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) lastPinch = 0;
+  if (p && dragDist < 5 && pointers.size === 0) clickPick(e);
+}
+canvas.addEventListener("pointerup", endPointer);
+canvas.addEventListener("pointercancel", function (e) { pointers.delete(e.pointerId); });
+canvas.addEventListener("wheel", function (e) {
+  e.preventDefault();
+  noteInteraction();
+  goal.target = null;
+  ctl.r = clamp(ctl.r * (1 + e.deltaY * 0.0012), 5, 70);
+}, { passive: false });
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pickAt(e) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const vis = pickables.filter(function (m) {
+    const d = m.userData.pick;
+    return (view === "pipeline" && d.type === "stage") || (view === "kd" && d.type === "kd");
+  });
+  const hit = ray.intersectObjects(vis, false)[0];
+  return hit ? hit.object.userData.pick : null;
+}
+let hoverTimer = 0;
+function hoverPick(e) {
+  const now = performance.now();
+  if (now - hoverTimer < 60) return;
+  hoverTimer = now;
+  canvas.style.cursor = pickAt(e) ? "pointer" : "grab";
+}
+function clickPick(e) {
+  const d = pickAt(e);
+  if (!d) return;
+  noteInteraction();
+  if (d.type === "stage") selectStage(d.i); else selectKD(d.id);
+}
+
+/* =====================================================================
+   PANEL + DOCK
+   ===================================================================== */
+let view = "pipeline";
+let selected = null;
+let kdSelected = null;
+const $ = function (id) { return document.getElementById(id); };
+const panel = $("panel");
+
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function toneVar(t) { return "var(--" + t + ")"; }
+
+function renderPanel(o) {
+  $("pSwatch").style.background = toneVar(o.tone);
+  $("pKicker").textContent = o.kicker;
+  $("pTitle").textContent = o.title;
+  $("pSub").textContent = o.sub;
+  $("pBody").innerHTML = o.html;
+  $("pBody").scrollTop = 0;
+  $("pBody").querySelectorAll(".copy").forEach(function (b) {
+    b.addEventListener("click", function () {
+      const text = b.parentElement.querySelector("code").textContent;
+      const done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1400); };
+      try {
+        navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+      } catch (err) { fallbackCopy(text); done(); }
+    });
+  });
+  const link = $("pBody").querySelector("[data-open-kd]");
+  if (link) link.addEventListener("click", function () { setView("kd"); });
+  $("prevBtn").disabled = !o.prev;
+  $("nextBtn").disabled = !o.next;
+  $("prevBtn").onclick = o.prev || null;
+  $("nextBtn").onclick = o.next || null;
+  $("nextBtn").textContent = o.nextLabel || "Next";
+}
+function fallbackCopy(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); } catch (e) { /* nothing else to try */ }
+  document.body.removeChild(ta);
+}
+function paras(list) { return list.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join(""); }
+
+function overviewPanel() {
+  renderPanel({
+    tone: "flow", kicker: "Your project, end to end", title: "Nine stages from teacher to laptop",
+    sub: "DeepSeek-R1-Distill-Qwen-7B into Phi-3-mini-4k-instruct",
+    html:
+      "<p>Each platform is one stage of the EdgeReason notebook. Click a platform, a label, or a number in the bar below to see what happens there, where you run it, and the exact commands.</p>" +
+      '<ul class="legend">' +
+      '<li><span class="swatch" style="background:var(--teacher)"></span><span><b>Amber</b> is the teacher and the data it writes.</span></li>' +
+      '<li><span class="swatch" style="background:var(--student)"></span><span><b>Teal</b> is the student, from training to the laptop.</span></li>' +
+      '<li><span class="swatch" style="background:var(--flow)"></span><span><b>Violet</b> is the distillation signal: losses, arcs and the knowledge flow.</span></li>' +
+      "</ul>" +
+      "<p>Watch the particles: they leave the teacher amber and turn teal as the student absorbs them. The student block then shrinks through quantization until it fits on a laptop.</p>" +
+      '<dl class="facts"><dt>GPU</dt><dd>One A10G, 24 GB (AWS g5.xlarge)</dd><dt>GPU time</dt><dd>About 10 to 14 hours in total</dd><dt>Final file</dt><dd>About 2.4 GB (Q4_K_M)</dd></dl>',
+    next: function () { selectStage(0); }, nextLabel: "Start at stage 1"
+  });
+}
+
+function selectStage(i) {
+  if (view !== "pipeline") setView("pipeline", true);
+  selected = i;
+  rings.forEach(function (r, k) { r.visible = k === i; });
+  labels.forEach(function (L) { if (L.key && L.key.indexOf("stage") === 0) L.el.classList.toggle("active", L.key === "stage" + i); });
+  const s = STAGES[i];
+  let html = paras(s.body);
+  if (s.formula) html += '<div class="formula">' + esc(s.formula) + "</div>";
+  html += '<dl class="facts">' + s.facts.map(function (f) { return "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>"; }).join("") + "</dl>";
+  html += "<h3>Commands</h3>" + s.cmds.map(function (c) {
+    return '<div class="cmd"><pre><code>' + esc(c) + '</code></pre><button type="button" class="copy">Copy</button></div>';
+  }).join("");
+  if (s.link) html += '<p style="margin-top:14px"><button type="button" class="btn" data-open-kd style="width:100%">Open the KD loss view</button></p>';
+  renderPanel({
+    tone: s.tone, kicker: "Stage " + (i + 1) + " of " + STAGES.length, title: s.title, sub: s.sub, html: html,
+    prev: i > 0 ? function () { selectStage(i - 1); } : function () { showOverview(); },
+    next: i < STAGES.length - 1 ? function () { selectStage(i + 1); } : null
+  });
+  updateDock();
+  const p = stationPos[i];
+  const narrow = window.innerWidth <= 860;
+  const offset = narrow ? new THREE.Vector3(0, 1.4, 0) : new THREE.Vector3(1.6, 1.3, 0);
+  flyTo(p.clone().add(offset), narrow ? 13 : 11.5, -0.3 + p.z * 0.02, 1.08);
+}
+function showOverview() {
+  selected = null;
+  rings.forEach(function (r) { r.visible = false; });
+  labels.forEach(function (L) { L.el.classList.remove("active"); });
+  overviewPanel();
+  updateDock();
+  const narrow = window.innerWidth <= 860;
+  flyTo(new THREE.Vector3(narrow ? 0 : 2.5, 1, narrow ? 1.5 : 0), narrow ? 46 : 36, -0.32, 1.02);
+}
+
+function selectKD(id) {
+  if (view !== "kd") setView("kd", true);
+  kdSelected = id;
+  const idx = KD_PARTS.findIndex(function (p) { return p.id === id; });
+  const p = KD_PARTS[idx];
+  labels.forEach(function (L) { if (L.view === "kd" && L.key) L.el.classList.toggle("active", L.key === id); });
+  let html = paras(p.body);
+  html += '<div class="formula">loss = 0.5 × CE + 0.5 × T² × KL + 1.0 × ATTN</div>';
+  html += '<div class="cmd"><pre><code>python train_kd.py --limit 3 --wandb disabled</code></pre><button type="button" class="copy">Copy</button></div>';
+  renderPanel({
+    tone: p.tone, kicker: "Inside the KD loss, " + (idx + 1) + " of " + KD_PARTS.length, title: p.title, sub: p.sub, html: html,
+    prev: idx > 0 ? function () { selectKD(KD_PARTS[idx - 1].id); } : function () { kdOverview(); },
+    next: idx < KD_PARTS.length - 1 ? function () { selectKD(KD_PARTS[idx + 1].id); } : function () { setView("pipeline"); selectStage(4); },
+    nextLabel: idx < KD_PARTS.length - 1 ? "Next" : "Back to stage 5"
+  });
+  updateDock();
+  const target = kdAnchors[id].clone();
+  const narrow = window.innerWidth <= 860;
+  if (id === "kdAlign") flyTo(new THREE.Vector3(narrow ? 0 : 1.6, 0.4, 3.9), narrow ? 15 : 11, -0.05, 0.85);
+  else if (id === "kdLogit") flyTo(target.add(new THREE.Vector3(narrow ? 0 : 1.6, -0.6, 0)), narrow ? 17 : 13, -0.15, 1.15);
+  else flyTo(target.add(new THREE.Vector3(narrow ? 0 : 1.4, -1.6, 0)), narrow ? 15 : 11.5, id === "kdTeacher" ? -0.5 : id === "kdStudent" ? 0.3 : -0.1, 1.1);
+}
+function kdOverview() {
+  kdSelected = null;
+  labels.forEach(function (L) { if (L.view === "kd") L.el.classList.remove("active"); });
+  renderPanel({
+    tone: "flow", kicker: "Inside the KD loss", title: "Two models, three signals",
+    sub: "What happens at every training step of Part 6",
+    html:
+      "<p>The teacher (left, 28 layers) and the student (right, 32 layers) read the same sentence. Violet pulses show the two distillation signals travelling from teacher to student: next-token probabilities across the top, attention patterns between matching layers.</p>" +
+      "<p>The tiles in front show why this is tricky: each model cuts the sentence into different tokens, and the lines mark where they line up.</p>" +
+      '<div class="formula">loss = 0.5 × CE + 0.5 × T² × KL + 1.0 × ATTN</div>',
+    next: function () { selectKD(KD_PARTS[0].id); }, nextLabel: "Walk through the parts"
+  });
+  updateDock();
+  const narrow = window.innerWidth <= 860;
+  flyTo(new THREE.Vector3(narrow ? 0 : 1.8, 2.6, 1.4), narrow ? 26 : 19, -0.28, 1.08);
+}
+
+function setView(v, silent) {
+  view = v;
+  pipeline.visible = v === "pipeline";
+  kd.visible = v === "kd";
+  $("viewPipeline").setAttribute("aria-pressed", String(v === "pipeline"));
+  $("viewKD").setAttribute("aria-pressed", String(v === "kd"));
+  buildDock();
+  if (!silent) { if (v === "pipeline") showOverview(); else kdOverview(); }
+}
+$("viewPipeline").addEventListener("click", function () { stopTour(); setView("pipeline"); });
+$("viewKD").addEventListener("click", function () { stopTour(); setView("kd"); });
+
+const dock = $("dock");
+let playBtn = null;
+function buildDock() {
+  dock.innerHTML = "";
+  if (view === "pipeline") {
+    playBtn = document.createElement("button");
+    playBtn.type = "button"; playBtn.className = "step play";
+    playBtn.textContent = touring ? "Pause tour" : "Play tour";
+    playBtn.addEventListener("click", function () { touring ? stopTour() : startTour(); });
+    dock.appendChild(playBtn);
+    STAGES.forEach(function (s, i) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "step"; b.dataset.i = i;
+      b.innerHTML = '<span class="n">' + (i + 1) + '</span><span class="name">' + s.short + "</span>";
+      b.addEventListener("click", function () { stopTour(); selectStage(i); });
+      dock.appendChild(b);
+    });
+  } else {
+    playBtn = null;
+    KD_PARTS.forEach(function (p, i) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "step"; b.dataset.id = p.id;
+      b.innerHTML = '<span class="n">' + (i + 1) + '</span><span class="name">' + p.short + "</span>";
+      b.addEventListener("click", function () { selectKD(p.id); });
+      dock.appendChild(b);
+    });
+  }
+  updateDock();
+}
+function updateDock() {
+  dock.querySelectorAll(".step[data-i], .step[data-id]").forEach(function (b) {
+    const on = view === "pipeline" ? Number(b.dataset.i) === selected : b.dataset.id === kdSelected;
+    if (on) { b.setAttribute("aria-current", "step"); b.scrollIntoView({ block: "nearest", inline: "nearest", behavior: reduceMotion ? "auto" : "smooth" }); }
+    else b.removeAttribute("aria-current");
+  });
+}
+
+// tour
+let touring = false, tourTimer = null;
+function startTour() {
+  touring = true;
+  if (playBtn) playBtn.textContent = "Pause tour";
+  const next = selected == null || selected >= STAGES.length - 1 ? 0 : selected + 1;
+  selectStage(next);
+  tourTimer = setInterval(function () {
+    if (selected >= STAGES.length - 1) { stopTour(); showOverview(); return; }
+    selectStage(selected + 1);
+  }, 5200);
+}
+function stopTour() {
+  if (!touring) return;
+  touring = false;
+  clearInterval(tourTimer);
+  if (playBtn) playBtn.textContent = "Play tour";
+}
+
+// keyboard
+window.addEventListener("keydown", function (e) {
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+  if (e.key === "ArrowRight" && !$("nextBtn").disabled) { stopTour(); $("nextBtn").click(); }
+  if (e.key === "ArrowLeft" && !$("prevBtn").disabled) { stopTour(); $("prevBtn").click(); }
+  if (e.key === "Escape") { stopTour(); view === "pipeline" ? showOverview() : kdOverview(); }
+});
+
+// mobile sheet
+$("sheetToggle").addEventListener("click", function () {
+  const c = panel.classList.toggle("collapsed");
+  this.setAttribute("aria-expanded", String(!c));
+  this.setAttribute("aria-label", c ? "Expand details" : "Collapse details");
+  this.innerHTML = c ? "&#8963;" : "&#8964;";
+});
+
+/* =====================================================================
+   THEME + RESIZE + LOOP
+   ===================================================================== */
+function onTheme() {
+  applySceneColors();
+  kd.userData.retile();
+  placeFlow(flowOffset);
+}
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", onTheme);
+new MutationObserver(onTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+let W = 0, H = 0;
+function resize() {
+  W = window.innerWidth; H = window.innerHeight;
+  renderer.setSize(W, H, false);
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+applySceneColors();
+placeFlow(0);
+placePulses(0);
+
+// opening move: one orchestrated fly-in
+ctl.r = reduceMotion ? 36 : 62; ctl.phi = reduceMotion ? 1.02 : 0.62; ctl.theta = reduceMotion ? -0.32 : -0.9;
+setView("pipeline");
+
+let last = performance.now(), clock = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  clock += dt;
+  stepCamera(dt);
+  if (!reduceMotion) {
+    if (pipeline.visible) { flowOffset = (flowOffset + dt * 0.035) % 1; placeFlow(flowOffset); }
+    if (kd.visible) placePulses(clock);
+    rings.forEach(function (r) { if (r.visible) { const s = 1 + 0.035 * Math.sin(clock * 3); r.scale.set(s, s, s); } });
+  }
+  placeCamera();
+  renderer.render(scene, camera);
+  updateLabels(W, H);
+  requestAnimationFrame(frame);
+}
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { kd.userData.retile(); });
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
